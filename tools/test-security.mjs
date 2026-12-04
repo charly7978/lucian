@@ -52,7 +52,7 @@ try {
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lucian-security-'));
-const port = 45000 + Math.floor(Math.random() * 12000);
+const port = 62000 + Math.floor(Math.random() * 3000);
 const accessToken = 'test-access-token-for-security-suite-2026';
 const server = spawn(process.execPath, ['server.mjs'], {
   cwd: root,
@@ -88,7 +88,7 @@ async function request(route, { method = 'GET', headers = {}, body = null, targe
 }
 async function waitForServer(child = server, targetPort = port) {
   for (let attempt = 0; attempt < 60; attempt += 1) {
-    if (child.exitCode !== null) throw new Error('El servidor de prueba se cerró.');
+    if (child.exitCode !== null && child.exitCode !== undefined) throw new Error('El servidor de prueba se cerró.');
     try {
       const res = await request('/api/health', { targetPort });
       if (res.ok || (child !== server && res.status === 401)) return;

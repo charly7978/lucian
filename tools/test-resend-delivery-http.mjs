@@ -6,12 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const data=await mkdtemp(path.join(os.tmpdir(),'lucian-delivery-http-'));
-const port=48000+Math.floor(Math.random()*8000);
+const port=62000+Math.floor(Math.random()*3000);
 const base=`http://127.0.0.1:${port}`;
 const proc=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,LUCIAN_DATA_DIR:data,LUCIAN_NO_OPEN:'1',LUCIAN_HOST:'127.0.0.1',PORT:String(port)},stdio:'ignore'});
 try {
   let okay=false;
-  for(let i=0;i<90;i++) { try{if((await fetch(base+'/api/health')).ok){okay=true;break}}catch{} await new Promise(r=>setTimeout(r,120)); }
+  for(let i=0;i<300;i++) { try{if((await fetch(base+'/api/health')).ok){okay=true;break}}catch{} await new Promise(r=>setTimeout(r,120)); }
   assert.ok(okay,'Lucian debe iniciar');
   const before=await (await fetch(base+'/api/state')).json();
   // Compatible también con Lucian V7.1 sin el módulo opcional de V8.

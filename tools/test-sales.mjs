@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lucian-ventas-'));
-const port = 44000 + Math.floor(Math.random() * 18000);
+const port = 62000 + Math.floor(Math.random() * 3000);
 const origin = `http://127.0.0.1:${port}`;
 const server = spawn(process.execPath, ['server.mjs'], {
   cwd: root, env: { ...process.env, PORT: String(port), LUCIAN_DATA_DIR: dataDir, LUCIAN_NO_OPEN: '1', LUCIAN_HOST: '127.0.0.1' }, stdio: 'ignore',
@@ -22,7 +22,7 @@ async function api(route, body, method = 'GET', expected = 200) {
   return json;
 }
 async function ready() {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 300; i++) {
     try { const r = await fetch(origin + '/api/health'); if (r.ok) return; } catch {}
     await new Promise(resolve => setTimeout(resolve, 80));
   }

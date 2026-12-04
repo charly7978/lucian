@@ -764,16 +764,31 @@ function renderPanel() {
       ${replies && !policy.active ? '<p class="small mt-2"><a class="section-link" href="#/ajustes?tab=politica">Configurar aprobación única</a></p>' : ''}
       ${arr(policy.warnings).map(warning => `<p class="small mt-2">${esc(warning)}</p>`).join('')}
     </section>
-    <section class="panel home-campaign sales-next" aria-labelledby="xalapa-title">
+    <section class="panel home-campaign sales-next" aria-labelledby="movimiento-title">
       <div class="home-heading">
         <div>
-          <h2 class="section-title" id="xalapa-title">Vender lámparas Xalapa</h2>
-          <p class="section-sub">Encontrá hoteles y comercios de iluminación en Buenos Aires y GBA.</p>
+          <h2 class="section-title" id="movimiento-title">Movimiento en vivo</h2>
+          <p class="section-sub">${num(S.state.limits?.used)}/${num(S.state.limits?.capacity)} envíos de hoy · ${num(S.state.outbox?.pending)} en cola · ${arr(S.state.publications).length} publicaciones</p>
         </div>
         <div class="cluster">
           <button class="btn btn-ghost" type="button" data-action="xalapa-search" data-channel="todos">${icon('search')} Buscar compradores</button>
-          <a class="btn btn-ghost" href="#/buscar?canal=directo">Venta directa y redes</a>
+          <button class="btn btn-ghost" type="button" data-action="publish-now">${icon('send')} Publicar ahora</button>
         </div>
+      </div>
+      <div class="cluster mt-2">
+        <input id="market-input" type="text" placeholder="País o ciudad (ej.: Holanda, España, Brasil)" maxlength="80" aria-label="Mercado a buscar" />
+        <button class="btn btn-ghost" type="button" data-action="sell-market">Vender ahí</button>
+      </div>
+      <div class="log">
+        ${arr(S.state.activity).slice(0, 8).map((item) => `
+          <div class="log-item"><time>${esc(String(item.at || '').slice(11, 16))}</time><span>${esc(item.text || item.type || '')}</span></div>
+        `).join('') || '<p class="small">Buscando compradores y preparando publicaciones…</p>'}
+      </div>
+      <div class="mt-2">
+        <p class="small"><strong>Publicaciones reales</strong> · <a class="section-link" href="/blog" target="_blank" rel="noopener">Ver blog completo ${icon('arrowRight')}</a></p>
+        ${arr(S.state.publications).slice(0, 3).map((post) => `
+          <p class="small"><strong>${esc(post.title)}</strong> — ${esc(String(post.text || '').slice(0, 180))} ${arr(post.channels).map((ch) => `<span class="status-dot ok"></span>${esc(ch)}`).join(' ')}</p>
+        `).join('') || '<p class="small">Todavía no hay publicaciones.</p>'}
       </div>
     </section>
     <section class="home-summary" aria-label="Resumen de ventas">
@@ -794,15 +809,13 @@ function renderPanel() {
       </div>
       ${campaign ? campaignProgressHTML(campaign) : ''}
     </section>
-    <section class="home-connections" aria-labelledby="home-connections-title">
+    <section class="home-connections" aria-labelledby="auto-title">
       <div class="home-heading">
-        <h2 class="section-title" id="home-connections-title">Conexiones</h2>
-        <a class="section-link" href="#/conexiones">Ver y probar ${icon('arrowRight')}</a>
+        <h2 class="section-title" id="auto-title">Venta automática</h2>
+        <a class="section-link" href="/blog" target="_blank" rel="noopener">Ver blog ${icon('arrowRight')}</a>
       </div>
-      <dl class="home-channel-list">
-        ${channels.map(([label, ready, status]) => `<div><dt>${label}</dt><dd><span class="status-dot ${ready ? 'ok' : 'muted'}"></span>${ready ? status || 'Configurado' : 'Sin configurar'}</dd></div>`).join('')}
-      </dl>
-      ${missingBrand ? '<p class="small"><a class="section-link" href="#/ajustes?tab=marca">Completar datos de la marca</a></p>' : ''}
+      <p class="small">La inteligencia busca compradores, escribe, envía, responde y publica sola. Vos solo fabricás y fijás el precio.</p>
+      <p class="small">Cola: ${num(S.state.outbox?.pending)} · Cupo usado hoy: ${num(S.state.limits?.used)} de ${num(S.state.limits?.capacity)} · Respuestas por atender: ${replies}</p>
     </section>`;
 }
 
@@ -6372,6 +6385,27 @@ async function handleAction(action, el) {
     }
     case 'toggle-mobile-nav': toggleMobileNav(); return;
     case 'xalapa-search': await startXalapaSearch(el.dataset.channel); return;
+    case 'sell-market': {
+      const input = document.getElementById('market-input');
+      const pais = String(input?.value || '').trim();
+      if (!pais) { toast('Escribí un país o ciudad.'); return; }
+      el.disabled = true;
+      try {
+        const result = await api('/api/sales/market', { method: 'POST', body: { pais } });
+        toast(result.message || `Buscando en ${pais}.`);
+        await loadState();
+      } finally { el.disabled = false; }
+      return;
+    }
+    case 'publish-now': {
+      el.disabled = true;
+      try {
+        const result = await api('/api/publishing/run', { method: 'POST', body: {} });
+        toast(`Publicadas ${result.created || 0} piezas nuevas.`);
+        await loadState();
+      } finally { el.disabled = false; }
+      return;
+    }
     case 'xalapa-connect-store': openGalapaOrders(); return;
     case 'xalapa-save-store': await connectGalapaOrders(el); return;
     case 'xalapa-toggle': {

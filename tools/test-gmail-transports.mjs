@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { fetchNewEmails, parseRawEmail, readGmailInboxCursor } from '../lib/imap.mjs';
-import { sendWithGmailSmtp, testGmailSmtp } from '../lib/smtp.mjs';
+import { buildRawMessage, dotStuff, sendWithGmailSmtp, testGmailSmtp, wrapBase64 } from '../lib/smtp.mjs';
 import { maskSettings } from '../lib/store.mjs';
 
 function fixture(greeting, respond, { binary = false } = {}) {
@@ -36,9 +36,21 @@ const bad = fixture('220 Gmail\r\n', (_command, index) => index === 4 ? '535 Inv
 await assert.rejects(testGmailSmtp({ user, appPassword }, bad.connect), /535/);
 
 const send = fixture('220 Gmail\r\n', (command, index) => smtpCodes[index - 1]
-  || ({ 'MAIL FROM:<integration@example.test>': '250 OK\r\n', 'RCPT TO:<buyer@example.test>': '250 OK\r\n', DATA: '354 Enviá el mensaje\r\n', '\r\n.': '250 message-1\r\n' })[command]);
+  || ({ 'MAIL FROM:<integration@example.test>': '250 OK\r\n', 'RCPT TO:<buyer@example.test>': '250 OK\r\n', DATA: '354 Enviá el mensaje\r\n', '.': '250 message-1\r\n' })[command]);
 const message = await sendWithGmailSmtp({ user, appPassword, to: 'buyer@example.test', text: 'Prueba SMTP' }, send.connect);
 assert.equal(message.id, 'message-1');
+assert.equal(send.commands.at(-1), 'QUIT');
+
+// Base64 en líneas de 76 caracteres y dot-stuffing en el cuerpo DATA.
+const wrapped = wrapBase64(Buffer.from('á'.repeat(400), 'utf8').toString('base64'));
+assert.ok(wrapped.split('\r\n').every((line) => line.length <= 76), 'base64 se envuelve a 76 columnas');
+assert.equal(dotStuff('.uno\r\n.dos\r\nok'), '..uno\r\n..dos\r\nok');
+const raw = buildRawMessage({
+  from: { name: 'GALAPA\r\nBcc: intruso@example.test', email: 'integration@example.test' },
+  to: 'buyer@example.test', subject: 'Hola\r\nBcc: intruso@example.test',
+  text: `.párrafo inicial\n${'á'.repeat(300)}`,
+});
+assert.ok(!/\r\nBcc:/i.test(raw), 'no se pueden inyectar cabeceras por nombre o asunto');
 
 const literal = Buffer.from('From: Cliente <buyer@example.test>\r\nSubject: Consulta\r\nMessage-ID: <cliente-1@example.test>\r\n\r\n¿Tienen lámparas?');
 const split = literal.indexOf(Buffer.from('¿')) + 1;

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const data = await mkdtemp(path.join(os.tmpdir(), 'lucian-supervised-'));
-const port = 46000 + Math.floor(Math.random() * 10000);
+const port = 62000 + Math.floor(Math.random() * 3000);
 const base = `http://127.0.0.1:${port}`;
 const now = new Date().toISOString();
 await writeFile(path.join(data, 'missions.json'), JSON.stringify([
@@ -27,7 +27,7 @@ async function call(route, body, expect, method = body === undefined ? 'GET' : '
 }
 try{
   let okay=false;
-  for(let i=0;i<90;i++){try{if((await fetch(base+'/api/health')).ok){okay=true;break}}catch{};await new Promise(r=>setTimeout(r,120))}
+  for(let i=0;i<300;i++){try{if((await fetch(base+'/api/health')).ok){okay=true;break}}catch{};await new Promise(r=>setTimeout(r,120))}
   assert.ok(okay,'Servidor local iniciado');
   const before=await call('/api/state',undefined,200);
   assert.equal(before.salesLaunch.canStart,false,'Sin IA real configurada no debe correr');

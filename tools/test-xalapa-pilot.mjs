@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { parseRawEmail } from '../lib/imap.mjs';
 import { allowsXalapaAutoMail, classifyXalapaInquiry, makeXalapaReply, repliesToThread, xalapaSalesSummary } from '../lib/xalapa-pilot.mjs';
+import { cleanProspectName } from '../lib/xalapa-sales.mjs';
+import { formatMoney, isPublishedBusinessAddress, languageForBuyer, productBlurb } from '../lib/outreach-copy.mjs';
 import { syncGalapaOrders } from '../lib/galapa-orders.mjs';
 import { Notifier } from '../lib/notify.mjs';
 
@@ -44,6 +46,51 @@ assert.equal(allowsXalapaAutoMail({ ...thread, messages:[] }, cold, products), f
 const authorized = { ...thread, messages:[], contact:{email,permission:{status:'opted_in', evidence:'Formulario del comprador', capturedAt:new Date().toISOString()}} };
 assert.equal(allowsXalapaAutoMail(authorized,cold,products),true);
 assert.equal(xalapaSalesSummary([{ ...thread, messages:[{status:'enviado',direction:'out',xalapaKind:'checkout'}] }]).checkout,0);
+
+// Seguimiento de la propuesta Xalapa: solo tras el primer envío, sin respuesta
+// y con el mismo permiso verificado del primer toque.
+const followupThread = {
+  ...thread,
+  stage: 'contactado',
+  contact: { email, website: 'https://tienda.test/' },
+  verification: { webUrl: 'https://tienda.test/', emailEstado: 'publico', emailFuente: 'https://tienda.test/contacto' },
+  messages: [{ direction: 'out', status: 'enviado', xalapaKind: 'outreach', messageId: '<offer@galapa.com.ar>' }],
+};
+const followupDraft = {
+  source: 'seguimiento', status: 'listo', subject: 'Re: AWASA', body: 'Hola de nuevo.',
+  xalapaAuto: { kind: 'followup', step: 2, recipient: email, productId: 'l-1' },
+};
+assert.equal(allowsXalapaAutoMail(followupThread, followupDraft, products), false);
+assert.equal(allowsXalapaAutoMail(followupThread, followupDraft, products, { coldOutreach: true }), true);
+assert.equal(allowsXalapaAutoMail({ ...followupThread, stage: 'respondio' }, followupDraft, products, { coldOutreach: true }), false);
+assert.equal(allowsXalapaAutoMail({ ...followupThread, messages: [...followupThread.messages, { direction: 'in' }] }, followupDraft, products, { coldOutreach: true }), false);
+const panaThread = { ...followupThread, contact: { email: 'pana@tienda.test', website: 'https://tienda.test/' } };
+const panaDraft = { ...followupDraft, xalapaAuto: { ...followupDraft.xalapaAuto, recipient: 'pana@tienda.test' } };
+assert.equal(allowsXalapaAutoMail(panaThread, panaDraft, products, { coldOutreach: true }), true, 'una casilla publicada con nombre propio también es comercial');
+
+// Dirección publicada: la evidencia es el sitio, no que el local-part sea "info".
+const hotelContact = { email: 'pana@thegluhotel.com', website: 'https://thegluhotel.com/' };
+const hotelVerification = { webUrl: 'https://thegluhotel.com/', emailEstado: 'publico', emailFuente: 'https://thegluhotel.com/contacto' };
+assert.equal(isPublishedBusinessAddress(hotelContact, hotelVerification), true);
+assert.equal(isPublishedBusinessAddress({ ...hotelContact, email: 'noreply@thegluhotel.com' }, hotelVerification), false);
+assert.equal(isPublishedBusinessAddress({ ...hotelContact, email: 'pana@gmail.com' }, hotelVerification), false);
+assert.equal(isPublishedBusinessAddress({ ...hotelContact, email: 'pana@otro.test' }, hotelVerification), false);
+
+// Mercado global: sin país conocido el texto va en inglés, no en español.
+assert.equal(languageForBuyer({ country: 'Alemania' }), 'en');
+assert.equal(languageForBuyer({ country: 'Brasil' }), 'pt');
+assert.equal(languageForBuyer({ country: 'Italia' }), 'it');
+assert.equal(languageForBuyer({ country: 'México' }), 'es');
+
+// Nombres de prospecto: nunca el título de la página ni el dominio.
+assert.equal(cleanProspectName({ siteTitle: 'Contacto y cómo llegar | Bromelia', searchTitle: 'Bromelia Hotel', domain: 'bromeliahotel.com.ar' }), 'Bromelia');
+assert.equal(cleanProspectName({ siteTitle: 'Venta Mayorista de Luminarias', searchTitle: '', domain: 'luminarias.com.ar' }), 'Luminarias');
+assert.equal(cleanProspectName({ siteTitle: 'The Glu Boutique Hotel Palermo | Luxury Hotel', searchTitle: '', domain: 'thegluhotel.com' }), 'The Glu');
+
+// La descripción de la tienda no se copia al correo: solo datos de producto.
+assert.equal(productBlurb({ description: 'Comprá online Siri - Lámpara de techo por $60.500,00. Hacé tu pedido y pagalo online.' }), 'Una pieza de diseño GALAPA, impresa en 3D y armada a mano en Argentina; la ficha incluye fotos, medidas y opciones de terminación.');
+assert.match(productBlurb({ description: 'CARACTERÍSTICAS Velador moderno y ecológico. Fabricado en PLA (Polímero Vegetal Eco-Amigable). Alto: 35 cm.' }), /Velador moderno y ecológico\. Fabricado en PLA/);
+assert.equal(formatMoney(60500, 'ARS'), '$60.500');
 
 const now = Date.parse('2026-11-26T12:00:00Z');
 const checked = new Date(now).toISOString();

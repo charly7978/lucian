@@ -145,14 +145,13 @@ console.log('Notifier basic OK');
   const actions = { sendThreadMessage: async (tid, body) => { sent = { tid, body }; return { message: 'enviado' }; } };
   const notifier = new Notifier({ store, ask, actions });
   const r1 = await notifier.handleOwnerText('mandá el mail', 'telegram', '42');
-  if (!/confirmar/i.test(r1)) throw new Error('should ask confirm: ' + r1);
-  // confirm
-  const r2 = await notifier.handleOwnerText('confirmar', 'telegram', '42');
-  if (!sent) throw new Error('not sent on confirm');
-  // cancel scenario
-  const ask2 = async () => '{"accion":{"tipo":"enviar_borrador","args":{"threadId":"t1","draftId":"d1"},"resumen":"enviar","requiere_accion":true}}';
+  if (!/Listo/.test(r1)) throw new Error('should execute autonomously: ' + r1);
+  if (!sent) throw new Error('not sent automatically');
+  // Las cotizaciones siguen pidiendo confirmación; el envío ya no.
+  const ask2 = async () => '{"accion":{"tipo":"cotizar","args":{"threadId":"t1"},"resumen":"cotizar","requiere_accion":true}}';
   const n2 = new Notifier({ store, ask: ask2, actions });
-  await n2.handleOwnerText('mandá el mail', 'telegram', '42');
+  const r2 = await n2.handleOwnerText('cotizá', 'telegram', '42');
+  if (!/confirmar/i.test(r2)) throw new Error('should ask confirm: ' + r2);
   const r3 = await n2.handleOwnerText('cancelar', 'telegram', '42');
   if (!/cancelado/i.test(r3)) throw new Error('cancel failed: ' + r3);
   await fs.rm(dir, { recursive: true, force: true });

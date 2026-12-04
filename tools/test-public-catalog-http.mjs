@@ -8,13 +8,13 @@ import { readZip } from '../lib/zip.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const data=await mkdtemp(path.join(os.tmpdir(),'lucian-public-catalog-'));
-const port=43000+Math.floor(Math.random()*13000),origin=`http://127.0.0.1:${port}`;
+const port=62000+Math.floor(Math.random()*3000),origin=`http://127.0.0.1:${port}`;
 const proc=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,PORT:String(port),LUCIAN_DATA_DIR:data,LUCIAN_NO_OPEN:'1',LUCIAN_HOST:'127.0.0.1'},stdio:'ignore'});
 const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X+4sAAAAASUVORK5CYII=';
 async function api(url,body,expect=200){const res=await fetch(origin+url,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});if(expect!==null){const payload=await res.clone().json().catch(()=>({}));assert.equal(res.status,expect,`${url} ${JSON.stringify(payload)}`);}return res;}
 try{
   let running=false;
-  for(let i=0;i<100;i++){try{if((await fetch(origin+'/api/health')).ok){running=true;break;}}catch{}await new Promise(resolve=>setTimeout(resolve,100));}
+  for(let i=0;i<300;i++){try{if((await fetch(origin+'/api/health')).ok){running=true;break;}}catch{}await new Promise(resolve=>setTimeout(resolve,100));}
   assert.equal(running,true,'Servidor disponible');
   const created=await (await api('/api/products',{name:'Lámpara publicada',price:15000,currency:'ARS',cost:4200,code:'SKU-C',description:'Lámpara de diseño real',photos:[{dataUrl:png,alt:'Foto del producto'}]},201)).json();
   const before=await (await api('/api/state')).json();

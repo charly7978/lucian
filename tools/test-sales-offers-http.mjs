@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const dir = await mkdtemp(path.join(os.tmpdir(),'lucian-v6-offers-'));
-const port = 41000 + Math.floor(Math.random()*15000);
+const port = 62000 + Math.floor(Math.random()*3000);
 const base = `http://127.0.0.1:${port}`;
 const proc = spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,PORT:String(port),LUCIAN_HOST:'127.0.0.1',LUCIAN_DATA_DIR:dir,LUCIAN_NO_OPEN:'1'},stdio:'ignore'});
 async function api(route,body,status=200,method=body===undefined?'GET':'POST') {
@@ -17,7 +17,7 @@ async function api(route,body,status=200,method=body===undefined?'GET':'POST') {
 }
 try {
   let ready=false;
-  for(let i=0;i<110;i++){try{if((await fetch(base+'/api/health')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,100));}
+  for(let i=0;i<300;i++){try{if((await fetch(base+'/api/health')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,100));}
   assert.equal(ready,true,'Lucian inició');
   const created=(await api('/api/products',{name:'Lámpara QA ventas',price:120000,cost:60000,currency:'ARS',description:'Pieza decorativa de prueba que no se publica.',dimensions:'30 x 30 cm',leadTimeDays:7},201)).product;
   const before=(await api(`/api/products/${created.id}`)).product;

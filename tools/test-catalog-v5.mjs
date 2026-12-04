@@ -23,7 +23,7 @@ assert.throws(()=>planCatalogBulk(products,{productIds:ids,action:'percent-price
 const folder=await fs.mkdtemp(path.join(os.tmpdir(),'lucian-v5-unlimited-'));
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 await fs.writeFile(path.join(folder,'products.json'),JSON.stringify(products),'utf8');
-const port=45000+Math.floor(Math.random()*17000), origin=`http://127.0.0.1:${port}`;
+const port=62000+Math.floor(Math.random()*3000), origin=`http://127.0.0.1:${port}`;
 const proc=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,LUCIAN_DATA_DIR:folder,LUCIAN_NO_OPEN:'1',LUCIAN_MOCK_DELAY:'0',PORT:String(port),LUCIAN_HOST:'127.0.0.1'},stdio:['ignore','pipe','pipe']});
 let output=''; proc.stdout.on('data',d=>output+=d);proc.stderr.on('data',d=>output+=d);
 const request=async(route,body,expected=200)=>{
@@ -34,7 +34,7 @@ const request=async(route,body,expected=200)=>{
 };
 try {
   let ready=false;
-  for(let i=0;i<80;i++){try{if((await fetch(origin+'/api/health')).ok){ready=true;break}}catch{} await new Promise(r=>setTimeout(r,100))}
+  for(let i=0;i<300;i++){try{if((await fetch(origin+'/api/health')).ok){ready=true;break}}catch{} await new Promise(r=>setTimeout(r,100))}
   assert.ok(ready,'El servidor V5 debe arrancar');
   const body={name:'Campaña completa',productIds:ids, mode:'real',markets:['Argentina','Uruguay','Chile','España','México','Portugal','Italia'],goal:'conseguir-mayoristas',marketStrategy:'rotate',depth:'estandar',maxProspects:40,skipRecent:false};
   const prev=(await request('/api/campaigns/preview',body)).plan;

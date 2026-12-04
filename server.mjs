@@ -47,7 +47,10 @@ import { campaignPriceMap, campaignProductView } from './lib/campaign-pricing.mj
 import { buildCampaignBoard } from './lib/campaign-board.mjs';
 import { buildOfferKit, buildBulkOfferRows, buildChannelReadiness } from './lib/sales-offers.mjs';
 import { buildPublicCatalog } from './lib/public-catalog.mjs';
+import { AutoPublisher } from './lib/auto-publish.mjs';
 import { galapaProductUrl, syncGalapaCatalog } from './lib/galapa-catalog.mjs';
+import { auditOutreachEmail, buildOutreachEmail, isPublishedBusinessAddress } from './lib/outreach-copy.mjs';
+import { writeOutreach } from './lib/ai-outreach.mjs';
 import { XALAPA_SEARCH_VERSION, XALAPA_SEGMENTS, findXalapaProspects, xalapaProducts } from './lib/xalapa-sales.mjs';
 import {
   XALAPA_OUTREACH_SOURCE, allowsXalapaAutoMail, classifyXalapaInquiry,
@@ -212,6 +215,23 @@ function needsInboxTriage(thread) {
   );
 }
 
+/* Un correo frío del mundo real no es una respuesta a la campaña. Antes de
+   abrir una conversación nueva por IMAP exigimos una consulta comercial
+   concreta: menciona GALAPA o el rubro, y pide comprar, precio, stock o
+   cotización. Los boletines, facturas y notificaciones se descartan. */
+function isCommercialInquiry(inbound = {}) {
+  if (inbound.auto) return false;
+  const text = `${inbound.subject || ''}\n${inbound.text || inbound.html || ''}`;
+  if (!/\b(?:galapa|l[aá]mparas?|luminarias?|iluminaci[oó]n|veladores?|colgantes?|apliques?)\b/i.test(text)) return false;
+  if (!/\b(?:comprar|compra|precio|precios|cotizaci[oó]n|cotizar|presupuesto|mayorista|mayoristas|distribuidor|pedido|encargar|disponible|stock|env[ií]o|consulta)\b/i.test(text)) {
+    return /\bgalapa\b/i.test(text);
+  }
+  if (/(?:unsubscribe|newsletter|bolet[ií]n|webinar|curso|capacitaci[oó]n|factura|recibo|pedido\s*#\d+|order\s*#\d+)/i.test(text)) return false;
+  // Si el dominio no está alineado con DMARC, solo aceptamos el nombre de la
+  // marca como señal fuerte. Así no convertimos un boletín cualquiera en lead.
+  return Boolean(inbound.replyAllowed) || /\bgalapa\b/i.test(text);
+}
+
 const xalapaSearches = new Map();
 const XALAPA_REFRESH_MS = 10 * 60 * 1000;
 
@@ -226,7 +246,7 @@ function xalapaSearchState() {
 function xalapaStatusText() {
   const { sales, running, active } = xalapaSearchState();
   const lines = [
-    'Xalapa · ventas y pedidos',
+    'GALAPA · ventas y pedidos',
     running.length ? 'Búsqueda en curso.' : `${sales.prospects} sitios comprobados en la última búsqueda.`,
     `Propuestas enviadas: ${sales.sent}. Fichas de compra enviadas: ${sales.checkout}.`,
     `Solicitudes por cantidad: ${sales.quotes}.`,
@@ -237,12 +257,12 @@ function xalapaStatusText() {
   if (sales.review) lines.push(`${sales.review} envíos necesitan revisión en Bandeja.`);
   if (sales.waiting) lines.push(`${sales.waiting} mensajes en cola.`);
   if (!active) lines.push('El envío automático está pausado.');
-  lines.push('Para iniciar otra búsqueda, mandá /cazar, /cazar hoteles o /cazar mayoristas.');
+  lines.push('Para iniciar otra búsqueda, mandá /cazar, /cazar hoteles, /cazar mayoristas, /cazar distribuidores, /cazar tiendas o /cazar estudios.');
   return lines.join('\n');
 }
 
 function checkXalapaHunt(channel, productId) {
-  if (channel !== 'todos' && !Object.hasOwn(XALAPA_SEGMENTS, channel)) throw new HttpError(400, 'Elegí hoteles, mayoristas o ambos.');
+  if (channel !== 'todos' && !Object.hasOwn(XALAPA_SEGMENTS, channel)) throw new HttpError(400, 'Elegí hoteles, mayoristas, distribuidores, tiendas, estudios o todos.');
   const products = xalapaProducts(store.get('products'));
   const product = productId ? products.find((item) => item.id === productId) : products[0];
   if (!product) throw new HttpError(400, 'Elegí una lámpara disponible en GALAPA.');
@@ -327,21 +347,32 @@ async function saveXalapaProspect({ channel, prospectId, productId }) {
   if (previous) return { threadId: previous.id, existing: true };
   const now = nowISO();
   const url = galapaProductUrl(product.storefront.url);
-  const reason = channel === 'hoteles' ? 'proyectos de iluminación y decoración del hotel' : 'su catálogo y proyectos de iluminación';
-  const body = `Hola, equipo de ${prospect.name}.\n\nLes escribimos de Xalapa. Diseñamos lámparas y las vendemos en la tienda GALAPA. Les compartimos ${product.name} como referencia para ${reason}.\n\nFicha con precio y disponibilidad: ${url}\n\n¿Con quién podríamos conversar sobre compras o un pedido por cantidad? Si les interesa, podemos preparar una cotización para su proyecto.\n\nSaludos,\nXalapa`;
+  const kind = channel === 'hoteles' ? 'hotel'
+    : channel === 'estudios' ? 'estudio'
+      : channel === 'tiendas' ? 'tienda' : 'mayorista';
+  const type = kind === 'hotel' ? 'hotel' : kind === 'estudio' ? 'interiorista' : kind === 'tienda' ? 'tienda' : 'iluminación profesional';
+  const copy = await writeOutreach({
+    settings: store.settings(),
+    product,
+    kind,
+    brand: store.settings().brand,
+    buyer: { company: prospect.name, city: 'Buenos Aires', country: 'Argentina', type },
+    evidence: prospect.evidence,
+  });
+  const body = copy.body;
   const thread = {
     id: uid('thr'), demo: false, missionId: null, productId: product.id,
     contact: {
       company: prospect.name, email: prospect.email, website: prospect.contactUrl,
       emailStatus: prospect.email ? 'publico' : 'desconocido', country: 'Argentina',
-      type: channel === 'hoteles' ? 'hotel' : 'iluminación profesional',
+      type,
     },
     source: 'Prospección Xalapa', notes: prospect.evidence,
     verification: { webUrl: prospect.website, webEstado: 'activo', emailEstado: prospect.email ? 'publico' : 'desconocido', emailFuente: prospect.email ? prospect.contactUrl : '', at: result.at },
     stage: 'nuevo', score: 55, messages: [],
     drafts: [{
       id: uid('drf'), channel: prospect.email ? 'email' : 'formulario', language: 'es',
-      subject: `Lámparas Xalapa para ${prospect.name}`, body, status: 'listo', source: XALAPA_OUTREACH_SOURCE, guardVersion: 2, createdAt: now,
+      subject: copy.subject, body, status: 'listo', source: XALAPA_OUTREACH_SOURCE, guardVersion: 2, createdAt: now,
     }],
     nextStep: 'Revisar la propuesta y usar el canal publicado por la empresa.',
     createdAt: now, updatedAt: now, lastActivityAt: now,
@@ -351,14 +382,29 @@ async function saveXalapaProspect({ channel, prospectId, productId }) {
   return { threadId: thread.id, existing: false };
 }
 
+function canQueueColdOutreach(thread) {
+  const settings = store.settings();
+  const prospect = thread.source === 'Prospección Xalapa' || thread.source?.startsWith('Misión') || thread.source === 'mision';
+  if (!prospect) return false;
+  if (hasDocumentedOptIn(thread.contact)) return true;
+  if (settings.sales?.coldOutreachAuto !== true) return false;
+  return isPublishedBusinessAddress(thread.contact, thread.verification);
+}
+
 async function queueXalapaPresentation(threadId, publishedEmail) {
   const thread = store.find('threads', threadId);
   if (!thread || !publishedEmail || normalizeEmail(publishedEmail) !== normalizeEmail(thread.contact?.email)
-    || !hasDocumentedOptIn(thread.contact) || ['perdido', 'ganado'].includes(thread.stage)
-    || thread.optOut || (thread.messages || []).length) return false;
+    || !canQueueColdOutreach(thread)
+    || ['perdido', 'ganado'].includes(thread.stage) || thread.optOut || (thread.messages || []).length) return false;
   const draft = (thread.drafts || []).find((entry) => entry.source === XALAPA_OUTREACH_SOURCE
     && entry.channel === 'email' && entry.status === 'listo' && !entry.xalapaAuto);
   if (!draft) return false;
+  if (!auditOutreachEmail({ subject: draft.subject, body: draft.body, buyer: { company: thread.contact?.company }, product: store.find('products', thread.productId) }).ok) {
+    draft.status = 'revisar';
+    draft.reviewNote = 'La propuesta no supera la revisión de calidad: no se programa el envío automático.';
+    await store.set('threads', store.get('threads'));
+    return false;
+  }
   draft.xalapaAuto = { state: 'queued', kind: 'outreach', recipient: normalizeEmail(publishedEmail), productId: thread.productId };
   await store.set('threads', store.get('threads'));
   return true;
@@ -648,10 +694,18 @@ function broadcast(missionId, event) {
 /* Enrutamiento del agente que responde: el dueño no tiene que elegir. */
 function chooseAssistant(question) {
   const q = String(question || '').toLowerCase();
-  if (/configur|ajuste|clave|token|conexi|correo|resend|dominio|telegram|límite|limite|política|politica|warm|instalar|arranc|empezar|guardar|backup/.test(q)) return 'configurador';
+  // Un agente especializado por área. Lucian coordina, pero el trabajo va al experto.
+  if (/public|post|blog|contenido|redes|marketing|campañ|campana/.test(q)) return 'contenido';
+  if (/redacc|copy|carta|correo frio|email frio|escribir correo|propuesta/.test(q)) return 'redactor';
+  if (/buscar clientes|prospect|comprador|lead|cazar/.test(q)) return 'cazador';
   if (/respuest|borrador|cliente|convers|hilo|lead|comprador/.test(q)) return 'analista';
+  if (/cumple|legal|gdpr|privacidad|spam|baja|opt.?out|supresi/.test(q)) return 'cumplimiento';
+  if (/aduan|import|export|arancel|origen/.test(q)) return 'aduanas';
+  if (/memor|aprend|preferencia/.test(q)) return 'memoria';
+  if (/red team|riesgo|revisa|objeci/.test(q)) return 'redteam';
+  if (/configur|ajuste|clave|token|conexi|correo|resend|dominio|telegram|límite|limite|política|politica|warm|instalar|arranc|empezar|guardar|backup|reparar|repar/.test(q)) return 'configurador';
   if (/precio|margen|costo|caro|descuento|cotiz/.test(q)) return 'precios';
-  if (/mercado|compet|tendencia|pa[ií]s|hotel|distribuid|tienda/.test(q)) return 'mercado';
+  if (/mercado|compet|tendencia|pa[ií]s|hotel|distribuid|tienda|región|region/.test(q)) return 'mercado';
   return 'director';
 }
 
@@ -661,7 +715,72 @@ const notifier = new Notifier({
     const result = await askTeam({ question, agentId: chooseAssistant(question), store, history, channel, images });
     return result.answer;
   },
-  actions: { createMission, sendThreadMessage, createQuote, analyzeThread, startXalapaSearch, xalapaStatusText },
+  actions: {
+    createMission, sendThreadMessage, createQuote, analyzeThread, startXalapaSearch, xalapaStatusText,
+    publishNow: () => autoPublisher.tick(),
+    findCustomers: async (canal = 'todos') => {
+      const productId = xalapaProducts(store.get('products'))[0]?.id;
+      const result = await startXalapaSearch(String(canal || 'todos'), productId);
+      await processXalapaMail();
+      return result;
+    },
+    enqueueReady: async () => {
+      const result = await outbox.enqueueAllReady();
+      void outbox.tick().catch(() => {});
+      return result;
+    },
+    sellInCountry: async (pais) => {
+      const aliases = { holanda: 'Países Bajos', netherlands: 'Países Bajos', holland: 'Países Bajos',
+        espana: 'España', spain: 'España', brasil: 'Brasil', brazil: 'Brasil', uk: 'Reino Unido' };
+      const key = String(pais || '').trim().toLowerCase();
+      const market = aliases[key] || String(pais || '').trim();
+      const settings = store.settings();
+      await store.saveSettings({ mission: { markets: [market] } });
+      const products = xalapaProducts(store.get('products'));
+      const productId = products[0]?.id || (store.get('products') || [])[0]?.id;
+      if (!productId) return { message: `Mercado ${market} activado, pero no hay un producto listo para vender.` };
+      const mission = await createMission({
+        productId,
+        name: `Venta en ${market}`,
+        markets: [market],
+        mode: 'real',
+        depth: 'estandar',
+        goal: 'conseguir-mayoristas',
+        maxProspects: settings.mission?.maxProspects || 25,
+        notes: `Prospección real en ${market}. Buscá hoteles, tiendas de iluminación, distribuidores y estudios de interiorismo de ${market}. Escribí en el idioma del país y con referencia concreta a su ciudad y tipo de negocio.`,
+      }, { b2bFocus: true });
+      void processXalapaMail();
+      return { message: `Mercado ${market} activado. Misión ${mission?.name || mission?.id || 'lanzada'} buscando compradores y cargando propuestas reales.`, market, missionId: mission?.id };
+    },
+    repairNow: async () => {
+      const fixed = [];
+      const settings = store.settings();
+      if (!settings.policy?.enabled || !isPolicyActive(settings)) {
+        const patch = approvePolicyPatch(settings);
+        await store.saveSettings({ policy: patch }, { allowPolicyApproval: true });
+        await applyPolicyToThreads(store, store.settings());
+        fixed.push('política reactivada');
+      }
+      const queued = await outbox.enqueueAllReady();
+      if (queued?.queued) fixed.push(`${queued.queued} envíos a la cola`);
+      const failed = (store.get('missions') || [])
+        .filter((mission) => !mission.demo && mission.status === 'error'
+          && (Date.parse(mission.finishedAt || mission.updatedAt || mission.createdAt || 0) || 0) > Date.now() - 6 * 3600000)
+        .slice(0, 2);
+      if (failed.length) {
+        for (const mission of failed) await store.patch('missions', mission.id, { status: 'queued' });
+        fixed.push(`${failed.length} misiones reintentadas`);
+      }
+      const resumed = resumeQueuedMissions();
+      if (resumed) fixed.push(`${resumed} misiones retomadas`);
+      void processXalapaMail();
+      void outbox.tick().catch(() => {});
+      const posts = await autoPublisher.tick();
+      if (posts?.created) fixed.push(`${posts.created} publicaciones`);
+      await store.activity('system', `Reparación automática: ${fixed.join(', ') || 'todo en orden'}.`, {});
+      return { message: fixed.length ? `Reparado: ${fixed.join(', ')}.` : 'Revisé el circuito y estaba en orden; seguí enviando y publicando.' };
+    },
+  },
 });
 notifier.start();
 
@@ -676,6 +795,10 @@ const outbox = new Outbox({
   notify: notifier,
 });
 outbox.start();
+
+/* Publicación gratuita automática: blog propio y Telegram, sin aprobación. */
+const autoPublisher = new AutoPublisher({ store, notify: notifier });
+autoPublisher.start();
 
 /* ─────────────────────────────────────────────────────────────
    Correo entrante por IMAP (Gmail): cada cierto tiempo se conecta
@@ -709,25 +832,38 @@ async function pollGmailInbox() {
       sinceUid,
       limit: 20,
     });
+    // Gmail guarda una copia de lo que enviamos. Sin esta guarda, esa copia
+    // vuelve por IMAP y se convierte en una "respuesta" nuestra contra nosotros
+    // mismos: abre un hilo falso y puede hasta registrar una baja falsa.
+    const ownAddresses = new Set([email.smtpUser, email.replyTo, String(email.from || '').match(/<([^>]+)>/)?.[1]]
+      .filter(Boolean).map((address) => normalizeEmail(address)));
     let maxUid = sinceUid;
     for (const msg of messages) {
       const current = store.settings().email;
       if (current.provider !== 'gmail' || current.smtpUser !== email.smtpUser || current.imapEnabled === false) break;
       try {
+        const sender = String(msg.from || '').match(/<([^>]+)>/)?.[1] || String(msg.from || '');
+        if (ownAddresses.has(normalizeEmail(sender))) {
+          if (msg.uid > maxUid) maxUid = msg.uid;
+          continue;
+        }
         if (msg.deliveryEvents) {
           for (const event of msg.deliveryEvents) await handleEmailEvent(event);
-        } else await processInboundEmail({
-          from: msg.from,
-          to: msg.to,
-          subject: msg.subject,
-          text: msg.text,
-          html: msg.html,
-          messageId: msg.messageId,
-          inReplyTo: msg.inReplyTo,
-          references: msg.references,
-          replyAllowed: msg.replyAllowed,
-          sourceId: `gmail:${account}:${msg.uid}`,
-        });
+        } else if (!msg.auto) {
+          await processInboundEmail({
+            from: msg.from,
+            to: msg.to,
+            subject: msg.subject,
+            text: msg.text,
+            html: msg.html,
+            messageId: msg.messageId,
+            inReplyTo: msg.inReplyTo,
+            references: msg.references,
+            replyAllowed: msg.replyAllowed,
+            auto: msg.auto,
+            sourceId: `gmail:${account}:${msg.uid}`,
+          });
+        }
         if (msg.uid > maxUid) maxUid = msg.uid;
       } catch (error) {
         console.error('[Lucian] No se pudo procesar un correo entrante:', error.message);
@@ -773,12 +909,22 @@ async function schedulePolicyThread(thread, draftId) {
 
 /* Extrae el procesamiento de un correo entrante para reutilizarlo
    desde el webhook y desde IMAP. Devuelve el hilo afectado. */
-async function processInboundEmail(inbound) {
+async function processInboundEmail(inbound, { createUnknown = false } = {}) {
+  // Un auto-submitted (boletín, vacaciones, rebote) no es una respuesta.
+  if (inbound.auto) return null;
   const emailMatch = String(inbound.from || '').match(/<([^>]+)>/);
   const email = (emailMatch ? emailMatch[1] : inbound.from || '').trim().toLowerCase();
   if (!isValidEmail(email)) throw new Error('El remitente no es un email válido.');
   let thread = findThreadForEmail(email, inbound);
-  if (!thread) thread = await createInboundThread(inbound, email);
+  const related = Boolean(thread);
+  if (!thread) {
+    /* Por IMAP solo se abre una conversación si el correo es una consulta
+       comercial real. Un newsletter o una factura no deben crear un hilo ni
+       una baja. El webhook sí puede crear el hilo: viene de un formulario o
+       de un proveedor que ya autenticó el mensaje. */
+    if (!createUnknown && !isCommercialInquiry(inbound)) return null;
+    thread = await createInboundThread(inbound, email);
+  }
   const key = mailReference(inbound.messageId);
   if ((thread.messages || []).some((m) => m.direction === 'in'
     && ((key && mailReference(m.messageId) === key) || (inbound.sourceId && m.sourceId === inbound.sourceId)))) return thread;
@@ -831,7 +977,12 @@ async function processInboundEmail(inbound) {
     await store.set('threads', store.get('threads'));
     return thread;
   }
-  const optOut = await registerOptOut(thread, `${inbound.subject || ''}\n${message.body || ''}`, 'imap');
+  /* La baja solo se registra si el correo pertenece a una conversación que
+     nosotros iniciamos. Un "no me interesa" de un desconocido no puede
+     suprimir la dirección de un cliente que sí está en campaña. */
+  const optOut = related && (thread.messages || []).some((entry) => entry.direction === 'out')
+    ? await registerOptOut(thread, `${inbound.subject || ''}\n${message.body || ''}`, 'imap')
+    : null;
   if (!optOut && thread.stage === 'contactado') thread.stage = 'respondio';
   await store.set('threads', store.get('threads'));
   await store.activity('reply', `Respuesta de ${email}: ${truncate(inbound.subject || message.body, 140)}`, { threadId: thread.id });
@@ -856,6 +1007,35 @@ const xalapaAutoAuthorization = Symbol('xalapaAutoAuthorization');
 let xalapaMailBusy = false;
 let galapaOrderSyncBusy = false;
 setInterval(processXalapaMail, 15000).unref();
+
+/* El motor de ventas se alimenta solo: si la cola baja, busca compradores
+   verificados y prepara propuestas nuevas. Ningún paso necesita al dueño. */
+let autoHuntBusy = false;
+setInterval(async () => {
+  const settings = store.settings();
+  if (autoHuntBusy || settings.sales?.xalapaAuto !== true || settings.email?.autopilot !== true) return;
+  const queued = (store.get('threads') || []).reduce((count, thread) => count
+    + (thread.drafts || []).filter((draft) => draft.xalapaAuto?.state === 'queued').length, 0)
+    + (outbox.items() || []).filter((item) => item.status === 'pending').length;
+  if (queued >= 20) return;
+  const meta = store.get('meta') || {};
+  const last = Date.parse(meta.lastAutoHunt || 0) || 0;
+  if (Date.now() - last < 2 * 3600000) return;
+  autoHuntBusy = true;
+  await store.setMeta({ lastAutoHunt: nowISO() });
+  try {
+    const products = xalapaProducts(store.get('products'));
+    const product = products[(products.length ? Math.floor(Date.now() / 3600000) : 0) % Math.max(1, products.length)];
+    await startXalapaSearch('todos', product?.id);
+    await outbox.enqueueAllReady();
+    void processXalapaMail();
+  } catch (error) {
+    console.error('[Lucian] Búsqueda automática de compradores:', error.message);
+  } finally {
+    autoHuntBusy = false;
+  }
+}, 30 * 60000).unref();
+
 setInterval(pollGalapaOrders, 120000).unref();
 setTimeout(pollGalapaOrders, 8000).unref();
 setTimeout(() => {
@@ -911,12 +1091,20 @@ async function processXalapaMail() {
       .map((draft) => ({ thread, draft })));
     const eligible = items.sort((a, b) => Date.parse(a.draft.createdAt) - Date.parse(b.draft.createdAt))
       .filter(({ draft }) => !draft.xalapaAuto.retryAt || Date.parse(draft.xalapaAuto.retryAt) <= Date.now());
-    for (const { thread, draft } of eligible.slice(0, 4)) {
+    /* Un correo por ventana, con espaciado. Una ráfaga de 4 en 15 segundos es
+       lo que dispara los filtros de spam y quema el dominio. */
+    // El piso es 1 minuto, no 60: si el dueño configura 10 minutos, el piloto
+    // debe esperar 10 minutos. El piso anterior forzaba una hora y dejaba la
+    // cola detenida aunque la configuración dijera otra cosa.
+    const spacingMs = Math.max(1, Number(settings.email?.autopilotSpacingMin) || 10) * 60000;
+    const lastSentAt = Date.parse(store.get('meta')?.lastXalapaSendAt || 0) || 0;
+    const queue = eligible.slice(0, Number.isFinite(lastSentAt) && Date.now() - lastSentAt < spacingMs ? 0 : 1);
+    for (const { thread, draft } of queue) {
       if (!store.settings().sales?.xalapaAuto) break;
       const job = draft.xalapaAuto;
       if (draft.status === 'enviado') {
         job.state = 'sent';
-      } else if (draft.status !== 'listo' || !allowsXalapaAutoMail(thread, draft, store.get('products'))
+      } else if (draft.status !== 'listo' || !allowsXalapaAutoMail(thread, draft, store.get('products'), { coldOutreach: store.settings().sales?.coldOutreachAuto === true })
         || isSuppressed(thread.contact?.email, threadSuppressions(thread), thread.contact?.company)) {
         job.state = 'review';
         job.note = 'Cambió el destinatario, el permiso, la disponibilidad o el estado del mensaje.';
@@ -928,6 +1116,7 @@ async function processXalapaMail() {
         await store.set('threads', threads);
         try {
           await sendThreadMessage(thread.id, { draftId: draft.id, channel: 'gmail', automated: true }, xalapaAutoAuthorization);
+          await store.setMeta({ lastXalapaSendAt: nowISO() });
         } catch (error) {
           if (draft.status === 'enviado') throw error;
           if (error?.outboxPaused) {
@@ -1064,6 +1253,7 @@ function statePayload() {
     salesLaunch: supervisedMissionPreflight({ products, missions, settings, aiReady: isAIReady(settings), searchInfo: searchProviderInfo(settings) }),
     scheduledB2B: scheduledB2BPlan({ products, missions, settings, aiReady: flags.ai, searchInfo: searchProviderInfo(settings) }, meta.lastScheduledB2B),
     outbox: outbox.status(),
+    publications: (store.get('publications') || []).slice(0, 12),
     policy: policyStatus(settings, store),
     usage: meta.agentUsage || {},
     intel: buildIntel(missions),
@@ -1933,7 +2123,7 @@ async function dispatchThreadMessage(threadId, body, authorization) {
   }
   if (draft.status !== 'listo') throw new HttpError(400, 'Ese borrador ya fue enviado o descartado.');
   const xalapaAutomated = authorization === xalapaAutoAuthorization
-    && draft.xalapaAuto?.state === 'sending' && allowsXalapaAutoMail(thread, draft, store.get('products'));
+    && draft.xalapaAuto?.state === 'sending' && allowsXalapaAutoMail(thread, draft, store.get('products'), { coldOutreach: store.settings().sales?.coldOutreachAuto === true });
   if (authorization === xalapaAutoAuthorization && !xalapaAutomated) throw new HttpError(409, 'Hay que revisar el envío de Xalapa.');
   if (['queued', 'sending'].includes(draft.xalapaAuto?.state) && !xalapaAutomated) throw new HttpError(409, 'Este mensaje está en la cola de Xalapa.');
 
@@ -2076,7 +2266,7 @@ async function dispatchThreadMessage(threadId, body, authorization) {
   if (thread.stage === 'nuevo') thread.stage = 'contactado';
   thread.lastActivityAt = now;
   thread.updatedAt = now;
-  if (draft.xalapaAuto && draft.xalapaAuto.kind !== 'outreach') {
+  if (draft.xalapaAuto && !['outreach', 'followup'].includes(draft.xalapaAuto.kind)) {
     thread.nextStep = draft.xalapaAuto.kind === 'checkout' ? 'Ficha de compra enviada. GALAPA procesa el pedido.'
       : draft.xalapaAuto.kind === 'quote' ? 'Solicitud recibida. Revisar el pedido por cantidad.' : 'Esperar que el cliente confirme el modelo.';
     thread.nextFollowUp = null;
@@ -2120,28 +2310,33 @@ function threadSortKey(thread) {
    Prioridad: Message-ID citado > asunto del último saliente > actividad. */
 function findThreadForEmail(email, inbound = null) {
   const target = normalizeEmail(email);
-  if (!target) return null;
+  if (!target || !inbound) return null;
   const threads = store.get('threads');
 
-  if (inbound) {
-    const exact = threads.find((thread) => normalizeEmail(thread.contact?.email) === target && repliesToThread(thread, inbound));
-    if (exact) return exact;
+  const exact = threads.find((thread) => normalizeEmail(thread.contact?.email) === target && repliesToThread(thread, inbound));
+  if (exact) return exact;
 
-    const subject = normalizeSubject(inbound.subject);
-    if (subject) {
-      const bySubject = threads
-        .filter((thread) => normalizeEmail(thread.contact?.email) === target)
-        .filter((thread) => (thread.messages || []).some((message) => (
-          message.direction === 'out' && normalizeSubject(message.subject) === subject
-        )))
-        .sort((a, b) => threadSortKey(b) - threadSortKey(a));
-      if (bySubject.length) return bySubject[0];
-    }
+  const subject = normalizeSubject(inbound.subject);
+  if (subject) {
+    const bySubject = threads
+      .filter((thread) => normalizeEmail(thread.contact?.email) === target)
+      .filter((thread) => (thread.messages || []).some((message) => (
+        message.direction === 'out' && normalizeSubject(message.subject) === subject
+      )))
+      .sort((a, b) => threadSortKey(b) - threadSortKey(a));
+    if (bySubject.length) return bySubject[0];
   }
 
-  return threads
-    .filter((thread) => normalizeEmail(thread.contact?.email) === target)
-    .sort((a, b) => threadSortKey(b) - threadSortKey(a))[0] || null;
+  /* Si el remitente tiene un único hilo y el mensaje tiene forma de respuesta
+     (Re:, In-Reply-To o References), es razonable asociarlo. Nunca se elige
+     "el último hilo del remitente" a ciegas: eso convertía cualquier correo
+     ajeno en una respuesta de campaña y podía disparar bajas falsas. */
+  const related = threads.filter((thread) => normalizeEmail(thread.contact?.email) === target);
+  const replyLike = Boolean(inbound.inReplyTo)
+    || (Array.isArray(inbound.references) && inbound.references.length > 0)
+    || /^\s*(?:re|fwd?|rv|aw|tr|enc)\s*:/i.test(String(inbound.subject || ''));
+  if (related.length === 1 && replyLike) return related[0];
+  return null;
 }
 
 async function createInboundThread(inbound, email) {
@@ -3893,6 +4088,39 @@ async function handle(req, res) {
     return;
   }
 
+  if (pathname === '/api/publications' && method === 'GET') {
+    json(res, 200, { publications: store.get('publications') || [] });
+    return;
+  }
+
+  if (pathname === '/api/repair/run' && method === 'POST') {
+    const result = await notifier.actions.repairNow();
+    json(res, 200, { ok: true, ...result });
+    return;
+  }
+
+  if (pathname === '/api/sales/market' && method === 'POST') {
+    const body = await readJson(req);
+    const result = await notifier.actions.sellInCountry(String(body?.pais || body?.market || '').trim());
+    json(res, 200, { ok: true, ...result });
+    return;
+  }
+
+  if (pathname === '/api/publishing/run' && method === 'POST') {
+    const result = await autoPublisher.tick();
+    json(res, 200, { ok: true, ...result });
+    return;
+  }
+
+  if (pathname === '/blog' && method === 'GET') {
+    const posts = store.get('publications') || [];
+    const escape = (value) => String(value || '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+    const body = posts.map((post) => `<article><h2>${escape(post.title)}</h2><p>${escape(post.text).replace(/\n/g, '<br>')}</p><a href="${escape(post.url)}">Ver ficha y comprar</a><small>${escape(post.at || '')}</small></article>`).join('') || '<p>Próximamente.</p>';
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GALAPA · Blog</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#222}article{border-bottom:1px solid #ddd;padding:20px 0}a{color:#8a4b25}</style></head><body><h1>GALAPA · Lámparas de diseño</h1>${body}</body></html>`);
+    return;
+  }
+
   if (pathname === '/api/intel' && method === 'GET') {
     json(res, 200, buildIntel(store.get('missions')));
     return;
@@ -3994,7 +4222,7 @@ async function handle(req, res) {
     }
     const inbound = parseInbound(payload);
     if (!inbound) throw new HttpError(400, 'No se pudo leer el correo entrante.');
-    const thread = await processInboundEmail(inbound);
+    const thread = await processInboundEmail(inbound, { createUnknown: true });
     json(res, 200, { ok: true, threadId: thread.id });
     return;
   }
