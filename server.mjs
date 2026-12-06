@@ -372,7 +372,7 @@ async function saveXalapaProspect({ channel, prospectId, productId }) {
     stage: 'nuevo', score: 55, messages: [],
     drafts: [{
       id: uid('drf'), channel: prospect.email ? 'email' : 'formulario', language: 'es',
-      subject: copy.subject, body, status: 'listo', source: XALAPA_OUTREACH_SOURCE, guardVersion: 2, createdAt: now,
+      subject: copy.subject, body, status: copy.reviewRequired ? 'revisar' : 'listo', copyOrigin: copy.origin, reviewNote: copy.reviewRequired ? 'Respaldo de plantilla: requiere regeneracion contextual o revision humana.' : '', source: XALAPA_OUTREACH_SOURCE, guardVersion: 2, createdAt: now,
     }],
     nextStep: 'Revisar la propuesta y usar el canal publicado por la empresa.',
     createdAt: now, updatedAt: now, lastActivityAt: now,

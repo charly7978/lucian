@@ -17,3 +17,6 @@ assert.doesNotMatch(copy.body, /Soy Carlos|Carlos Ameghino/i);
 assert.match(copy.body, /galapa\.com\.ar/);
 assert.match(copy.body, /Bromelia/);
 console.log('OK redacción: voz de marca, sin personificación del dueño y con datos del comprador.');
+
+assert.equal(copy.origin, 'template');
+assert.equal(copy.reviewRequired, true);
