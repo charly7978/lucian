@@ -1,0 +1,12 @@
+#!/usr/bin/env sh
+# Query-only wrapper: local anchors, no query model work, sync after edits.
+set -eu
+# shellcheck disable=SC1091
+. "$(CDPATH= cd -- "$(dirname "$0")" && pwd)/_mixer.sh"
+if [ "$#" -lt 1 ]; then
+  echo "usage: ask-uris <query...>" >&2
+  exit 2
+fi
+query="$*"
+# All arguments are question words, not options; never evaluate query text.
+run_mixer ask "$query" --mode local --format uris --route-backend rules --no-dense --sync auto

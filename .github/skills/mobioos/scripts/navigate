@@ -1,0 +1,146 @@
+#!/usr/bin/env sh
+# Bounded verified navigation. Flags are implemented here, not recalled by a model.
+set -eu
+# shellcheck disable=SC1091
+. "$(CDPATH= cd -- "$(dirname "$0")" && pwd)/_mixer.sh"
+if [ "$#" -lt 1 ]; then
+  echo 'usage: navigate OPERATION [TARGET] [OPTIONS...]' >&2
+  exit 2
+fi
+navigation_operation=$1
+shift
+case "$navigation_operation" in
+  sync) run_mixer sync "$@"; exit ;;
+esac
+if [ "$#" -lt 1 ]; then
+  echo 'navigation target required' >&2
+  exit 2
+fi
+navigation_target=$1
+shift
+# A multiword query is one logical target even when a host produces one argv
+# entry per word. Coalesce only leading non-options; never evaluate shell text.
+case "$navigation_operation" in
+  keyword|semantic|investigate)
+    while [ "$#" -gt 0 ]; do
+      case "$1" in -*) break ;; esac
+      navigation_target="$navigation_target $1"
+      shift
+    done
+    ;;
+esac
+case "$navigation_operation" in
+  literal)
+    if [ "$#" -ne 1 ]; then
+      echo 'literal requires TEXT DIRECTORY (or FILE)' >&2
+      exit 2
+    fi
+    # Source matching stays on the host; never send bytes to an API.
+    exec rg -n -F --max-count 5 -- "$navigation_target" "$1"
+    ;;
+  find|inspect|investigate|file|callers|callees|keyword|semantic) ;;
+  *) echo 'unknown navigation operation' >&2; exit 2 ;;
+esac
+navigation_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+# Prefer this checkout even on older configurations whose CLI default is the
+# published view. An explicit revision must retain its original contract.
+navigation_explicit_revision=false
+navigation_named_project=false
+navigation_has_project=false
+navigation_indexed_strategy=false
+if [ "$navigation_operation" = 'semantic' ]; then
+  navigation_indexed_strategy=true
+fi
+navigation_previous_option=''
+for navigation_option in "$@"; do
+  if [ "$navigation_previous_option" = '--project' ]; then
+    navigation_has_project=true
+    if [ "$navigation_option" != 'default' ]; then
+      navigation_named_project=true
+    fi
+  fi
+  if [ "$navigation_previous_option" = '--strategy' ]; then
+    case "$navigation_option" in semantic|hybrid) navigation_indexed_strategy=true ;; esac
+  fi
+  case "$navigation_option" in
+    --checkout-id|--checkout-id=*|--commit-sha|--commit-sha=*) navigation_explicit_revision=true ;;
+    --project=default) navigation_has_project=true ;;
+    --project=*) navigation_has_project=true; navigation_named_project=true ;;
+    --strategy=semantic|--strategy=hybrid) navigation_indexed_strategy=true ;;
+  esac
+  navigation_previous_option=$navigation_option
+done
+if [ "$navigation_explicit_revision" = false ]; then
+  set -- --checkout-id current "$@"
+fi
+# A sentence is behavior, not a symbol. Keyword search does not read bodies, and
+# its no-match instruction sends agents into a repository-wide rg.
+navigation_has_strategy=false
+navigation_has_source_limit=false
+navigation_previous_option=''
+for navigation_option in "$@"; do
+  case "$navigation_previous_option" in
+    --strategy) navigation_has_strategy=true ;;
+    --source-candidates) navigation_has_source_limit=true ;;
+  esac
+  case "$navigation_option" in
+    --strategy=*) navigation_has_strategy=true ;;
+    --source-candidates=*) navigation_has_source_limit=true ;;
+  esac
+  navigation_previous_option=$navigation_option
+done
+if [ "$navigation_operation" = investigate ] && [ "$navigation_has_strategy" = false ]; then
+  case "$navigation_target" in
+    *::*) ;;
+    *" "*)
+      if [ "$navigation_has_source_limit" = false ]; then
+        set -- --strategy hybrid --source-candidates 1 "$@"
+      else
+        set -- --strategy hybrid "$@"
+      fi
+      navigation_indexed_strategy=true
+      ;;
+  esac
+fi
+# Several active projects reject an omitted selector. '*' is a valid portfolio
+# read and still obeys repository membership. An explicit project is preserved.
+if [ "$navigation_has_project" = false ]; then
+  set -- --project '*' "$@"
+fi
+case "$navigation_operation" in
+  inspect|investigate|semantic)
+    if [ "$navigation_operation" = 'semantic' ]; then
+      navigation_operation=investigate
+      set -- --strategy semantic "$@"
+    fi
+    if [ -n "${MOBIOOS_SESSION_ID:-}${MOBIOOS_CONTEXT_EPOCH:-}" ]; then
+      if [ -z "${MOBIOOS_SESSION_ID:-}" ] || [ -z "${MOBIOOS_CONTEXT_EPOCH:-}" ]; then
+        echo 'source reuse requires both MOBIOOS_SESSION_ID and MOBIOOS_CONTEXT_EPOCH' >&2
+        exit 2
+      fi
+      set -- --session "$MOBIOOS_SESSION_ID" --context-epoch "$MOBIOOS_CONTEXT_EPOCH" "$@"
+    fi
+    if [ "$navigation_indexed_strategy" = false ] && [ "$navigation_explicit_revision" = false ] && [ "$navigation_named_project" = false ]; then
+      case "$navigation_target" in
+        cg://*) ;;
+        *) set -- --recover-local "$@" ;;
+      esac
+    fi
+    run_mixer code "$navigation_operation" --limit 5 --read-local "$navigation_root" \
+      --format decision "$@" -- "$navigation_target"
+    ;;
+  keyword)
+    run_mixer search --mode "$navigation_operation" --limit 5 \
+      --read-local "$navigation_root" --format decision "$@" -- "$navigation_target"
+    ;;
+  callers|callees)
+    navigation_annotate=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/annotate-call-sites.py
+    run_mixer code "$navigation_operation" --limit 20 \
+      --read-local "$navigation_root" --format decision "$@" -- "$navigation_target" \
+      | python3 "$navigation_annotate"
+    ;;
+  *)
+    run_mixer code "$navigation_operation" --limit 5 \
+      --verify-local "$navigation_root" --format session "$@" -- "$navigation_target"
+    ;;
+esac

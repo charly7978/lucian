@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# Frozen freshness probe: sync --check.
+set -eu
+# shellcheck disable=SC1091
+. "$(CDPATH= cd -- "$(dirname "$0")" && pwd)/_mixer.sh"
+run_mixer sync --check

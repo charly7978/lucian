@@ -5,6 +5,11 @@ lumbre/data/
 /.env.*
 !/.env.example
 /RESGUARDO-*/
+/_archivo-historico/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
 
 # Estado de herramientas de IA y editores
 .andromity/
