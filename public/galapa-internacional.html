@@ -1,0 +1,44 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GALAPA · Lámparas de diseño | Buenos Aires</title>
+<meta name="description" content="Lámparas impresas en 3D en Buenos Aires. Compra en Argentina y consultas internacionales para tiendas y proyectos. 3D printed lighting from Argentina.">
+<meta property="og:image" content="https://galapa-buenos-aires.awareraspberry4.chatgpt.site/CIRE.webp">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf8f3;color:#29251f;font:16px/1.5 Arial,sans-serif}header,main,footer{width:min(90%,1280px);margin:auto}header,nav,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}header{padding:22px 0}b{letter-spacing:.13em;font-size:24px}a{color:inherit;text-underline-offset:4px}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}select,input{background:transparent;border:1px solid #887e72;padding:10px;border-radius:5px;min-width:0}select{appearance:none;padding-right:30px;background:linear-gradient(45deg,transparent 50%,currentColor 50%) right 16px center/5px 5px no-repeat,linear-gradient(135deg,currentColor 50%,transparent 50%) right 11px center/5px 5px no-repeat}
+.hero,#quote{display:grid;grid-template-columns:1fr 1fr;background:#33271f;color:#fff9ef;align-items:center}.hero div,#quote>div,form{padding:clamp(24px,5vw,82px)}img{width:100%;display:block;aspect-ratio:1;object-fit:cover}.hero img{height:100%;min-height:0}h1,h2,h3{font:normal clamp(48px,6.5vw,102px)/1 Georgia;letter-spacing:-.045em;margin:22px 0}h2{font-size:clamp(38px,4vw,64px)}h3{font-size:32px;margin:16px 0 4px}p{max-width:43ch;margin:0 0 24px}small{font-size:13px;letter-spacing:.14em;text-transform:uppercase}button,.cta{display:inline-block;border:0;background:#f5c188;color:#2f2118;text-decoration:none;padding:13px 21px;border-radius:40px;font-weight:bold}button:hover,.cta:hover{filter:brightness(1.09)}#collection{padding:64px 0 32px}#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:46px 24px;margin:12px 0 80px}article button{background:#342a23;color:white;font-size:14px;padding:10px 18px}article p{margin:0 0 16px;color:#645749}#quote{background:#eae3d7;color:#30271f}form{display:grid;gap:14px}label{display:grid;gap:5px}form button{background:#33271f;color:white}footer{padding:40px 0}#items{white-space:pre-line}#items:empty{display:none}#items button{padding:4px 12px;margin-left:10px}nav a,article a{font-size:14px}#quote p{margin:12px 0}form a{text-align:center}
+@media(max-width:760px){.hero,#quote{grid-template-columns:1fr}.hero img{height:72vw;grid-row:1}#grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 12px}header b{font-size:19px}nav{gap:10px}header{gap:8px}h1{margin:10px 0 16px}article .row{gap:10px}article p{font-size:14px}form{padding-top:0}#collection{padding-top:30px}h3{font-size:26px}}
+</style>
+<header><b>GALAPA</b><nav><a href="#quote" id="trade"></a><select aria-label="Idioma / Language" id="lang"><option>ES</option><option>EN</option><option>PT</option></select></nav></header>
+<main><section class="hero"><div><small>Buenos Aires · Argentina</small><h1 id="headline"></h1><p id="intro"></p><a href="#collection" class="cta" id="explore"></a></div><img src="https://galapa-buenos-aires.awareraspberry4.chatgpt.site/CIRE.webp" alt="Galapa Cire"></section>
+<section id="collection"><div class="row"><h2 id="heading"></h2><a href="https://galapa.com.ar/productos/" id="all"></a></div><span id="hint"></span></section><div id="grid"></div>
+<section id="quote"><div><small>Galapa Studio</small><h2 id="titleQ"></h2><p id="desc"></p><div id="items" aria-live="polite"></div></div>
+<form><label><span id="model"></span><select id="choice"></select></label><label><span id="quantity"></span><input type="number" min="1" max="9999" required value="1" id="qty"></label><label><span id="destination"></span><input id="city" maxlength="90" required pattern=".*\S.*" autocomplete="off"></label><button id="wa"></button><a href="mailto:galapa.eshop@gmail.com" id="mail"></a></form></section>
+<footer><b>GALAPA</b><a href="mailto:galapa.eshop@gmail.com">galapa.eshop@gmail.com</a><a href="https://wa.me/5491124898157">+54 9 11 2489 8157</a></footer></main>
+<script>
+const products=[["IONIX","20 × 13","https://galapa.com.ar/productos/velador-ionix-1wbwv/"],["MIZU","20 × 13","https://galapa.com.ar/productos/mizu-velador-tt5e6/"],["BORU","16 × 16","https://galapa.com.ar/productos/boru-velador/"],["CIRE","22 × 13","https://galapa.com.ar/productos/cire-velador/"],["NEGELE","12.6 × 16","https://galapa.com.ar/productos/negele-velador/"],["MEGA","28 × 19","https://galapa.com.ar/productos/mega-velador/"]],$=id=>document.getElementById(id),params=new URLSearchParams(location.search),langs=['es','en','pt'];
+let i=langs.indexOf((params.get('lang')||navigator.language).slice(0,2).toLowerCase());if(i<0)i=1;
+const t=(...a)=>a[i],set=(id,...a)=>$(id).textContent=t(...a);
+$('choice').innerHTML=products.map(([n])=>'<option>'+n+'</option>').join('');
+if(products.some(([n])=>n===params.get('model')))$('choice').value=params.get('model');
+function render(){
+document.documentElement.lang=langs[i];$('lang').selectedIndex=i;
+set('trade','Cotizar','Get a quote','Orçamento');
+set('headline','Luz con relieve.','Light you can feel.','Luz com textura.');
+set('intro','En Cire, cada pliegue dibuja una línea de luz. Imprimimos nuestras lámparas en 3D, capa por capa, en Buenos Aires.','Each fold in Cire draws a line of light. We 3D print our lamps layer by layer in Buenos Aires.','Cada dobra da Cire desenha uma linha de luz. Imprimimos nossas luminárias em 3D, camada por camada, em Buenos Aires.');
+set('explore','Ver las lámparas','Explore lighting','Ver luminárias');
+set('heading','Colección','Collection','Coleção');
+set('all','Tienda completa · Argentina','Full store · Argentina','Loja completa · Argentina');
+set('hint','PLA · Alto × ancho en cm. Precios locales en la tienda argentina.','PLA · Height × width in cm. Store prices apply in Argentina.','PLA · Altura × largura em cm. Preços da loja válidos na Argentina.');
+$('grid').replaceChildren();
+for(let [n,d,url] of products){
+let a=document.createElement('article'),wall=['BORU','NEGELE'].includes(n);
+a.id=n;a.innerHTML='<img loading="lazy" alt="Galapa '+n+'" src="https://galapa-buenos-aires.awareraspberry4.chatgpt.site/'+n+'.webp"><h3>'+n+'</h3><p>'+(wall?t('Pared','Wall','Parede'):t('Mesa','Table','Mesa'))+' · '+d+' cm</p><div class="row"><a href="'+url+'?utm_source=galapa_studio&utm_medium=referral">'+t('Comprar en Argentina','Shop in Argentina','Comprar na Argentina')+'</a><button>'+t('Cotizar','Get quote','Orçamento')+'</button></div>';
+a.querySelector('button').onclick=()=>{$('choice').value=n;sync();location.hash='quote';$('qty').focus({preventScroll:true})};$('grid').append(a)}
+set('titleQ','¿Para tu casa, tu tienda o un proyecto?','For your home, store or project?','Para sua casa, loja ou projeto?');
+set('desc','Consultá por una pieza o una serie. Antes de comprar, confirmá con el taller disponibilidad, compatibilidad eléctrica, plazo y costo de envío a tu destino.','Ask about a single lamp or a batch. Before ordering, check availability, electrical compatibility, lead time and shipping costs with our studio.','Consulte uma peça ou uma série. Antes de comprar, confirme disponibilidade, compatibilidade elétrica, prazo e frete com o ateliê.');
+set('model','Modelo','Model','Modelo');set('quantity','Unidades','Units','Unidades');set('destination','Ciudad, país y código postal','City, country and postal code','Cidade, país e CEP');set('wa','Consultar por WhatsApp','Ask on WhatsApp','Consultar pelo WhatsApp');set('mail','Consultar por correo','Ask by email','Consultar por e-mail');sync()}
+function sync(){
+let n=$('choice').value,src=params.get('src')||'',ref=/^[a-z0-9_-]{1,30}$/i.test(src)?' ['+src+']':'';
+let msg=t('Hola Galapa, ¿me cotizan este pedido con envío y plazo?','Hello Galapa, could you quote this order including shipping and lead time?','Olá Galapa, podem enviar um orçamento com frete e prazo?')+'\n'+n+' × '+$('qty').value+' · '+$('city').value.trim()+ref;
+$('mail').href='mailto:galapa.eshop@gmail.com?subject=Galapa%20'+n+'&body='+encodeURIComponent(msg);return 'https://wa.me/5491124898157?text='+encodeURIComponent(msg)}
+$('lang').onchange=()=>{i=$('lang').selectedIndex;params.set('lang',langs[i]);history.replaceState(null,'','?'+params+location.hash);render()};
+const form=document.querySelector('form');form.oninput=sync;form.onsubmit=e=>{e.preventDefault();location.href=sync()};$('mail').onclick=e=>{if(!form.reportValidity())e.preventDefault();else sync()};render()
+</script></html>
